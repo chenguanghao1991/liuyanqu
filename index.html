@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>留言反馈区</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: "Microsoft Yahei", sans-serif;
+    }
+    body {
+      background: #f5f5f5;
+      padding: 20px;
+      padding-bottom: 100px; /* 给底部按钮留空间 */
+    }
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    h1 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 30px;
+    }
+    .search-box {
+      width: 100%;
+      padding: 12px 15px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+      margin-bottom: 20px;
+      outline: none;
+      transition: border 0.3s;
+    }
+    .search-box:focus {
+      border-color: #1677ff;
+    }
+    .input-box {
+      width: 100%;
+      height: 120px;
+      padding: 15px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+      resize: none;
+      outline: none;
+      transition: border 0.3s;
+      margin-bottom: 10px;
+    }
+    .input-box:focus {
+      border-color: #1677ff;
+    }
+    .count {
+      text-align: right;
+      color: #666;
+      font-size: 12px;
+      margin-bottom: 15px;
+    }
+    .submit-btn {
+      background: #1677ff;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    .submit-btn:hover {
+      background: #0f62d9;
+    }
+    .msg-list {
+      margin-top: 30px;
+    }
+    .msg-item {
+      background: #fff;
+      padding: 15px;
+      border-radius: 6px;
+      margin-bottom: 15px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+    .msg-text {
+      color: #333;
+      line-height: 1.6;
+      margin-bottom: 10px;
+    }
+    .msg-time {
+      color: #999;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .msg-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .reply-btn, .delete-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      border: none;
+    }
+    .reply-btn {
+      background: #f0f0f0;
+      color: #666;
+    }
+    .delete-btn {
+      background: #ff4d4f;
+      color: #fff;
+      display: none; /* 默认隐藏删除按钮 */
+    }
+    .reply-box {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed #eee;
+    }
+    .reply-input {
+      width: 100%;
+      height: 80px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      resize: none;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .reply-submit {
+      background: #52c41a;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>留言区</h1>
+    
+    <!-- 搜索框 -->
+    <input type="text" class="search-box" placeholder="搜索留言">
+    
+    <!-- 留言输入框 -->
+    <textarea class="input-box" placeholder="写下你的留言" maxlength="500"></textarea>
+    <div class="count">0/500</div>
+    <button class="submit-btn" id="submit">提交</button>
+    
+    <!-- 留言列表 -->
+    <div class="msg-list" id="msgList"></div>
+  </div>
+
+  <script>
+    // 元素获取
+    const inputBox = document.querySelector('.input-box');
+    const countEl = document.querySelector('.count');
+    const submitBtn = document.getElementById('submit');
+    const msgListEl = document.getElementById('msgList');
+    const searchBox = document.querySelector('.search-box');
+    let isAdmin = false; // 管理员删除模式标识
+
+    // 字数统计
+    inputBox.addEventListener('input', () => {
+      const len = inputBox.value.length;
+      countEl.innerText = `${len}/500`;
+    });
+
+    // 读取留言列表（根目录 GET 接口：/api/get）
+    async function renderList(keyword = '') {
+      try {
+        const res = await fetch('/api/get', {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        
+        // 兼容KV无初始数据的情况
+        const text = await res.text();
+        let msgList = [];
+        try {
+          msgList = JSON.parse(text);
+        } catch (e) {
+          console.warn('KV无初始数据，初始化空列表');
+          msgList = [];
+        }
+
+        // 搜索过滤
+        let filteredList = msgList;
+        if (keyword) {
+          filteredList = msgList.filter(item => item.text.includes(keyword));
+        }
+
+        // 渲染列表
+        msgListEl.innerHTML = '';
+        if (filteredList.length === 0) {
+          msgListEl.innerHTML = '<div style="text-align:center; color:#999; padding:20px;">暂无留言</div>';
+          return;
+        }
+
+        filteredList.forEach(item => {
+          const msgItem = document.createElement('div');
+          msgItem.className = 'msg-item';
+          msgItem.dataset.id = item.id;
+          
+          msgItem.innerHTML = `
+            <div class="msg-text">${item.text}</div>
+            <div class="msg-time">${item.time}</div>
+            <div class="msg-actions">
+              <button class="reply-btn" onclick="showReply(${item.id})">回复</button>
+              <button class="delete-btn" onclick="deleteMsg(${item.id})">删除</button>
+            </div>
+            <div class="reply-box" id="reply-${item.id}" style="display:none;">
+              <textarea class="reply-input" placeholder="写下你的回复"></textarea>
+              <button class="reply-submit" onclick="submitReply(${item.id})">提交回复</button>
+            </div>
+          `;
+          
+          msgListEl.appendChild(msgItem);
+          
+          // 管理员模式显示删除按钮
+          if (isAdmin) {
+            msgItem.querySelector('.delete-btn').style.display = 'inline-block';
+          }
+        });
+      } catch (e) {
+        console.error('读取留言失败：', e);
+        msgListEl.innerHTML = '<div style="text-align:center; color:#ff4d4f; padding:20px;">读取留言失败，请稍后重试</div>';
+      }
+    }
+
+    // 提交留言（根目录 POST 接口：/api/add）
+    submitBtn.onclick = async () => {
+      const val = inputBox.value.trim();
+      if (!val || val.length > 500) {
+        alert('请输入1-500字的留言');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: val, pid: 0 })
+        });
+
+        const result = await res.json();
+        if (result.success) {
+          inputBox.value = '';
+          countEl.innerText = '0/500';
+          renderList();
+          alert('留言提交成功！');
+        } else {
+          alert('提交失败：' + (result.msg || '未知错误'));
+        }
+      } catch (e) {
+        console.error('提交留言失败：', e);
+        alert('提交失败：请检查KV绑定和Pages部署配置');
+      }
+    };
+
+    // 搜索功能
+    searchBox.addEventListener('input', (e) => {
+      renderList(e.target.value.trim());
+    });
+
+    // 管理员删除模式（按DEL键激活）
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Delete' || e.key === 'Del') {
+        isAdmin = !isAdmin;
+        alert(isAdmin ? '已开启管理员删除模式' : '已关闭管理员删除模式');
+        renderList(searchBox.value.trim());
+      }
+    });
+
+    // 显示回复框
+    function showReply(id) {
+      const replyBox = document.getElementById(`reply-${id}`);
+      replyBox.style.display = 'block';
+    }
+
+    // 提交回复（复用根目录 /api/add 接口）
+    async function submitReply(pid) {
+      const replyInput = document.querySelector(`#reply-${pid} .reply-input`);
+      const val = replyInput.value.trim();
+      if (!val || val.length > 500) {
+        alert('请输入1-500字的回复');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: `回复：${val}`, pid: pid })
+        });
+
+        const result = await res.json();
+        if (result.success) {
+          replyInput.value = '';
+          renderList(searchBox.value.trim());
+          alert('回复提交成功！');
+        } else {
+          alert('回复失败：' + (result.msg || '未知错误'));
+        }
+      } catch (e) {
+        console.error('提交回复失败：', e);
+        alert('回复失败，请稍后重试');
+      }
+    }
+
+    // 删除留言（根目录 POST 接口：/api/save）
+    async function deleteMsg(id) {
+      if (!confirm('确定要删除这条留言吗？')) return;
+
+      try {
+        // 先读取所有留言
+        const res = await fetch('/api/get', { method: 'GET' });
+        const text = await res.text();
+        let msgList = JSON.parse(text) || [];
+        
+        // 过滤掉要删除的留言
+        msgList = msgList.filter(item => item.id !== id);
+        
+        // 保存到KV
+        const saveRes = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ msgList: msgList })
+        });
+
+        const result = await saveRes.json();
+        if (result.success) {
+          renderList(searchBox.value.trim());
+          alert('留言删除成功！');
+        } else {
+          alert('删除失败：' + (result.msg || '未知错误'));
+        }
+      } catch (e) {
+        console.error('删除留言失败：', e);
+        alert('删除失败，请稍后重试');
+      }
+    }
+
+    // 页面加载初始化
+    window.onload = () => {
+      renderList();
+    };
+  </script>
+</body>
+</html>
